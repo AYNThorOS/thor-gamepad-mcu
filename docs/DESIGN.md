@@ -8,9 +8,14 @@ Status markers in this document:
 
 ## 1. Constraints
 
-- **MCU:** GD32E230, Cortex-M23 at 72 MHz, 4 KB SRAM [V]. The 32 KB part is
-  inferred from the stock layout of a 10 KB bootloader plus a 22 KB
-  application.
+- **MCU:** GD32E230, Cortex-M23 at 72 MHz, 32 KB flash and 6 KB SRAM [V,
+  device signature on the Thor: GD32E230x6]. The stock bootloader and
+  application are linked for 4 KB of SRAM, and so is this image, so it also
+  runs on a 4 KB part.
+  - The stock bootloader zero-fills the first 4 KB of SRAM at every boot [V,
+    bring-up]. The reset-surviving record therefore lives at 0x20001000,
+    used only when the device signature reports the SRAM there; on a 4 KB
+    part the record is lost at every reset and escalation does not work.
   - HELLO reports `flash_kb`/`sram_kb` from the device signature, so the
     variant is confirmed at first contact.
   - The pinout is taken from the stock firmware:
@@ -137,11 +142,11 @@ reset is "power cycle".
 
 | | Use | Limit |
 |---|---|---|
-| Flash | 13 160 B including the CRC trailer | 22 528 B |
+| Flash | 12 796 B including the CRC trailer | 22 528 B |
 | SRAM: stack | 1 536 B | |
-| SRAM: data and bss | 2 136 B (RX 256 B, TX 512 B, mailbox 262 B, …) | |
-| SRAM: reset-surviving record | 28 B | |
-| SRAM: total | about 3.7 KB | 4 096 B |
+| SRAM: data and bss | 2 104 B (RX 256 B, TX 512 B, mailbox 262 B, …) | |
+| SRAM: total linked | 3 640 B | 4 096 B |
+| SRAM: reset-surviving record | 32 B at 0x20001000, outside the image | 6 KB part |
 
 - **Stack:** the deepest static path is main → cmd_poll → config_set, plus the
   nested USART and SysTick handlers, about 0.8 KB. `stack_free` in HEALTH
@@ -191,8 +196,9 @@ to fix.
 3. **Faults.**
    - HardFault, unexpected interrupts, and the clock-failure NMI record the PC
      and LR in reset-surviving RAM and reset.
-   - The record has a magic number and a checksum, because the stock
-     bootloader runs between our resets and may use that RAM [U].
+   - The record sits at 0x20001000, above the 4 KB that the stock
+     bootloader zero-fills [V]. It has a magic number and a checksum all the
+     same, so stray writes or a power-on read as an empty record.
    - HELLO reports the last fault.
 4. **Escalation on repeated failed boots.** A failed boot is a recorded
    fault, a watchdog reset, or any reset before the previous boot heard a
@@ -206,7 +212,7 @@ to fix.
      reflashes.
    - The count clears after 10 s of healthy running and at power-on.
    - `boot_count` in HELLO shows whether the record survives the bootloader:
-     it must increase across NRST pulses [U].
+     it increases across NRST pulses [V, bring-up].
 5. **Broken receive path.** If bytes (or line errors) arrive but no valid
    frame (TGP or legacy) is decoded within **30 s** of reset, the firmware
    assumes its own receive path is broken and enters the bootloader. A
@@ -243,7 +249,7 @@ to fix.
 | Scenario | Likelihood | Outcome |
 |---|---|---|
 | Power loss or abort during an update | expected occasionally | Safe: the info page was erased first, the bootloader stays resident, the driver retries. |
-| Image hangs or crashes before the link is up, **and** the bootloader overwrites the reset-surviving RAM | low | Escalation never triggers, so the MCU reset-loops without accepting 0xE9. Needs BOOT0 (below). Check `boot_count` at the first ThorOS-to-ThorOS update (BRINGUP.md step 3), before relying on the build. |
+| Image hangs or crashes before the link is up, **and** the record is lost (a 4 KB part, or a bootloader change that clears more SRAM) | very low: on the Thor's 6 KB part `boot_count` survives the bootloader [V] | Escalation never triggers, so the MCU reset-loops without accepting 0xE9. Needs BOOT0 (below). |
 | Image hangs before the watchdog starts (`stack_paint` or `boot_check`, a few dozen instructions) | very low | Hung until a power cycle or reset. Every driver reset reaches the same point, so it is permanent. Needs BOOT0. |
 | Link works both ways at 115200 but legacy 0xE9 handling is broken | very low: covered by host tests of the decoder plus the first-flash rollback test | No in-band recovery. Needs BOOT0. |
 | Bootloader refuses or mis-stores our image (unknown checks, for example on the stack pointer, size or reset vector) | low | The MCU stays in the bootloader, the driver retries twice, then the stock driver can still roll back. Not a brick. |
@@ -267,11 +273,9 @@ to fix.
 
 | Item | How it is checked (BRINGUP.md) |
 |---|---|
-| Part variant (32 KB / 4 KB) | HELLO `flash_kb`/`sram_kb` |
 | KTH57xx command semantics: register values copied from stock, status byte meaning, output data rate | `sensor_init`, `raw` |
 | I2C pull-ups adequate at 200 kHz | `i2c_errors` in stats; lower `i2c_khz` if needed |
 | AW3911 level shifter and QUP UART at 1 Mbaud | the driver falls back to 115200 automatically; `firmware_info` shows the baud |
-| Bootloader leaves our reset-surviving RAM alone | `boot_count` |
 | Bootloader update details (0xEA unprompted, ack codes) | first flash |
 | Bootloader accepts any valid vector table (our initial SP 0x20001000 matches stock) | first flash |
 | Stick axis signs and orientation; trigger direction and pressed value (pending device check "triggers fully pressed") | `raw`, `raw_range` |

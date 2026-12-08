@@ -116,8 +116,9 @@ driver logs "no bundled image" and runs whatever is on the MCU, unverified.
 - The module loads from vendor_boot before `/vendor` is mounted, so the
   driver requests the image at probe without waiting for it. ueventd serves it
   a few seconds later. A start that ran before it arrived is checked again
-  then: running our firmware means a restart (and a flash if it differs),
-  while stock firmware or the bootloader keeps the MCU off until then.
+  then: our firmware that already reports this image keeps running, other
+  builds of ours are restarted (and flashed), while stock firmware or the
+  bootloader keeps the MCU off until then.
 - **Keep** `mcuapp_firmware.bin` and `mcuapp_firmware.txt` in
   `vendor/ayn/odin2thor/odin2thor-vendor.mk`. They cost 22 KB and are what a
   rollback uses (§3).
@@ -137,10 +138,10 @@ Done: ueventd lines, genfscon, the redesigned `IGamepad` and ThorCenter. See
 
 | Check | Result |
 |---|---|
-| `make` (clang-r584948b, `-Os -Werror`) | 0 warnings. 13160-byte image (13156 + CRC32) in a 22528-byte slot. RAM 3700/4096 B (1536 stack, 2132 bss, 28 noinit, 4 data). |
+| `make` (clang-r584948b, `-Os -Werror`) | 0 warnings. 12796-byte image (12792 + CRC32) in a 22528-byte slot. RAM 3640/4096 B (1536 stack, 2096 bss, 8 data); the 32-byte reset-surviving record is at 0x20001000, outside the image. |
 | Link-time and `fwimage.py` checks | vector table at 0x08002800 (51 entries); initial SP 0x20001000; reserved vectors zero; handlers odd and inside the image; descriptor at +0xD0; size aligned to 4 and within the slot |
 | Reproducibility | Two clean builds in different directories give identical sha256. |
-| `make test` (gcc, UBSan trap mode) | 101629 checks, 0 failures: CRCs, framing and resync, legacy decoder, struct layouts, stick maths, calibration, filters, debounce, parameter validation, and software I2C against a simulated open-drain bus |
+| `make test` (gcc, UBSan trap mode) | 101632 checks, 0 failures: CRCs, framing and resync, legacy decoder, struct layouts, stick maths, calibration, filters, debounce, parameter validation, and software I2C against a simulated open-drain bus |
 | Driver compile-only (kernel 5.15 clang-r596125, flags of `moorechip-joystick.o`, plus `-Wextra -Wmissing-prototypes`) | 0 warnings |
 | `checkpatch.pl --strict` | 0 errors, 0 warnings, 0 checks |
 
@@ -214,7 +215,7 @@ adb -s 1f6877b1 shell 'dmesg | grep thor-gamepad'
 Expect, within about 10 s of the screen turning on:
 
 1. `MCU runs "V..09.001.01 ..."`
-2. `updating the MCU to 90.001.00 2026-12-08 00:00:00`
+2. `updating the MCU to 90.001.01 2026-12-08 00:00:00`
 3. `MCU updated (13160 bytes)`
 4. no warnings after that.
 
@@ -231,7 +232,7 @@ adb -s 1f6877b1 shell cat /sys/class/thor-gamepad/gamepad/firmware_info
 |---|---|
 | version | the bundled one, not "unverified" |
 | `flash_kb: 32` | confirms the part variant |
-| `sram_kb: 4` | confirms the part variant |
+| `sram_kb: 6` | confirms the part variant (GD32E230x6); the reset-surviving record needs more than 4 |
 | `baud` | 1000000, or 115200 if the fallback ran (not fatal; note it) |
 | `boot_failures` | 0 |
 | `sensor_init` | nonzero on both sides (the sensor status byte after start; 0 means that sensor did not start) |
@@ -262,11 +263,11 @@ hatch while nothing else depends on the new firmware.
 ### Step 3: forward again, then a ThorOS → ThorOS update
 
 1. Flash the new images again. Expect the same log as step 1.
-2. Bump `FW_PATCH` to 1, rebuild, and install the new
+2. Bump `FW_PATCH` by one, rebuild, and install the new
    `thor-gamepad-mcu.bin`. Either reflash vendor or, on a userdebug build with
    verity off, `adb remount` and push it to `/vendor/firmware/`.
 3. Reboot.
-4. Expect `updating the MCU to 90.001.01 …`. This time the running image is
+4. Expect `updating the MCU to` the new version. This time the running image is
    our own, so this exercises our 0xE9 handler, not the stock one.
 
 Afterwards:
@@ -275,12 +276,17 @@ Afterwards:
 adb -s 1f6877b1 shell 'cat /sys/class/thor-gamepad/gamepad/firmware_info | grep -E "boot_count|reset_cause"'
 ```
 
-- **`boot_count: 2`** confirms that the reset-surviving RAM record survives a
-  software reset, the bootloader and its update. This is what the
-  boot-failure counter and fault reporting rely on.
-- `boot_count: 1` means the bootloader overwrites that RAM. That is not
-  dangerous, but safe-mode escalation will not work: record it, and move the
-  record (DESIGN.md §8).
+- **`boot_count` above 1** confirms that the reset-surviving RAM record
+  survives a software reset, the bootloader and its update. This is what the
+  boot-failure counter and fault reporting rely on. It goes up by one per
+  MCU start: each screen-on, and each driver load.
+- `boot_count: 1` after every start means the record is lost. That is not
+  dangerous, but safe-mode escalation will not work: record it. (90.001.00
+  kept the record in the first 4 KB, which the stock bootloader zero-fills;
+  90.001.01 moved it to 0x20001000.)
+- `boot_failures` may read 1 right after an update: the driver's reset after
+  the flash interrupts the image the bootloader just started. The next start
+  after 10 s of running reads 0.
 - `reset_cause` after a screen off/on (an NRST pulse) should include the pin
   reset bit. If it is 0, the bootloader clears the reset flags: escalation
   still counts faults and boots that never heard the host, but not watchdog

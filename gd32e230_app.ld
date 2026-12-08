@@ -2,11 +2,13 @@
 /*
  * GD32E230 application behind the stock bootloader. The bootloader owns
  * 0x08000000-0x080023FF, its info page is 0x08002400, the application starts
- * at 0x08002800 and may use the rest of a 32 KB part. SRAM is 4 KB.
+ * at 0x08002800 and may use the rest of a 32 KB part. The image uses the
+ * first 4 KB of SRAM, which every GD32E230 has.
  *
  * RAM layout: stack at the bottom (an overflow runs off the start of SRAM
- * and faults instead of corrupting data), then the reset-surviving record,
- * then .data and .bss.
+ * and faults instead of corrupting data), then .data and .bss. The
+ * reset-surviving record lives above 4 KB where the part has the SRAM
+ * (system.c): the stock bootloader zero-fills the first 4 KB at every boot.
  */
 MEMORY
 {
@@ -49,12 +51,6 @@ SECTIONS
 		__stack_limit = .;
 		. += STACK_SIZE;
 		__stack_top = .;
-	} > RAM
-
-	.noinit (NOLOAD) :
-	{
-		*(.noinit .noinit.*)
-		. = ALIGN(4);
 	} > RAM
 
 	.data :

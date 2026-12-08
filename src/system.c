@@ -15,11 +15,14 @@ static uint32_t ms_div;
 struct boot_info boot;
 
 /*
- * Survives system resets (not power-on): see the linker script. The stock
- * bootloader runs between our resets and its RAM use is unknown, so the
- * record is sealed and discarded when anything else wrote to it.
+ * The reset-surviving record (not across power-on). The stock bootloader runs
+ * between our resets and zero-fills the 4 KB of SRAM it is linked for (seen on
+ * the device), so the record lives above that, at NOINIT_ADDR, on parts that
+ * have the SRAM there. Elsewhere it lasts one boot only. It is sealed and
+ * discarded when anything else wrote to it.
  */
 #define NOINIT_MAGIC 0x54474E49u
+#define NOINIT_ADDR (SRAM_BASE + 4096u)
 struct noinit {
 	uint32_t magic;
 	uint32_t boot_failures;
@@ -30,18 +33,19 @@ struct noinit {
 	uint32_t link_pending;	/* this boot has not heard the host yet */
 	uint32_t seal;
 };
-static struct noinit ni __attribute__((section(".noinit")));
+static struct noinit ni_local;
+static struct noinit *ni = &ni_local;	/* until boot_check() */
 
 static uint32_t ni_sum(void)
 {
-	return ~(ni.magic ^ ni.boot_failures ^ (ni.fault_pending << 8) ^
-		 ni.fault_pc ^ (ni.fault_lr * 3u) ^ (ni.boot_count << 16) ^
-		 (ni.link_pending << 24));
+	return ~(ni->magic ^ ni->boot_failures ^ (ni->fault_pending << 8) ^
+		 ni->fault_pc ^ (ni->fault_lr * 3u) ^ (ni->boot_count << 16) ^
+		 (ni->link_pending << 24));
 }
 
 static void ni_seal(void)
 {
-	ni.seal = ni_sum();
+	ni->seal = ni_sum();
 }
 
 extern uint32_t __stack_limit[];
@@ -71,6 +75,14 @@ static int wait_clock(volatile uint32_t *reg, uint32_t mask, uint32_t want,
 	return 0;
 }
 
+/* The SRAM size in the device signature, in KB (6 on the Thor's GD32E230x6). */
+static int sram_has_noinit(void)
+{
+	uint32_t kb = DEVSIG_DENSITY >> 16;
+
+	return kb <= 64 && kb * 1024u >= NOINIT_ADDR - SRAM_BASE + sizeof(struct noinit);
+}
+
 void boot_check(void)
 {
 	uint32_t rst = RCU->RSTSCK;
@@ -79,10 +91,13 @@ void boot_check(void)
 	RCU->RSTSCK = rst | RCU_RSTSCK_RSTFC;
 	boot.reset_cause = (uint8_t)((rst >> 25) & 0x7F);
 
-	if (ni.magic != NOINIT_MAGIC || ni.seal != ni_sum() ||
+	if (sram_has_noinit())
+		ni = (struct noinit *)NOINIT_ADDR;
+
+	if (ni->magic != NOINIT_MAGIC || ni->seal != ni_sum() ||
 	    (rst & RCU_RSTSCK_PORRSTF)) {
-		memset(&ni, 0, sizeof(ni));
-		ni.magic = NOINIT_MAGIC;
+		memset(ni, 0, sizeof(*ni));
+		ni->magic = NOINIT_MAGIC;
 	}
 
 	/*
@@ -90,30 +105,30 @@ void boot_check(void)
 	 * before the previous boot heard the host. The last two do not rely
 	 * on the reset flags, which the stock bootloader may clear.
 	 */
-	if (ni.fault_pending) {
+	if (ni->fault_pending) {
 		failed = 1;
 		boot.reset_cause |= TGP_RST_FAULT;
 	} else if ((rst & (RCU_RSTSCK_FWDGTRSTF | RCU_RSTSCK_WWDGTRSTF)) ||
-		   ni.link_pending) {
+		   ni->link_pending) {
 		failed = 1;
 	}
-	ni.fault_pending = 0;
-	ni.link_pending = 1;
-	if (failed && ni.boot_failures < 255)
-		ni.boot_failures++;
+	ni->fault_pending = 0;
+	ni->link_pending = 1;
+	if (failed && ni->boot_failures < 255)
+		ni->boot_failures++;
 
-	if (ni.boot_count < 0xFFFF)
-		ni.boot_count++;
-	boot.boot_count = (uint16_t)ni.boot_count;
-	boot.boot_failures = (uint8_t)ni.boot_failures;
-	boot.fault_pc = ni.fault_pc;
-	boot.fault_lr = ni.fault_lr;
+	if (ni->boot_count < 0xFFFF)
+		ni->boot_count++;
+	boot.boot_count = (uint16_t)ni->boot_count;
+	boot.boot_failures = (uint8_t)ni->boot_failures;
+	boot.fault_pc = ni->fault_pc;
+	boot.fault_lr = ni->fault_lr;
 	ni_seal();
 
 	/* Crashing even without sensors: let the bootloader take over, the
 	 * host driver then reflashes. */
-	if (ni.boot_failures >= BOOTLOADER_AFTER) {
-		ni.boot_failures = 0;
+	if (ni->boot_failures >= BOOTLOADER_AFTER) {
+		ni->boot_failures = 0;
 		ni_seal();
 		enter_bootloader();
 	}
@@ -121,13 +136,13 @@ void boot_check(void)
 
 void boot_mark_link_up(void)
 {
-	ni.link_pending = 0;
+	ni->link_pending = 0;
 	ni_seal();
 }
 
 void boot_mark_healthy(void)
 {
-	ni.boot_failures = 0;
+	ni->boot_failures = 0;
 	ni_seal();
 }
 
@@ -307,13 +322,13 @@ void fault_record(const uint32_t *frame)
 	uint32_t f = (uint32_t)frame;
 
 	if (f >= SRAM_BASE && f + 32 <= SRAM_BASE + 4096 && !(f & 3)) {
-		ni.fault_pc = frame[6];
-		ni.fault_lr = frame[5];
+		ni->fault_pc = frame[6];
+		ni->fault_lr = frame[5];
 	} else {
-		ni.fault_pc = 0xFFFFFFFFu;
-		ni.fault_lr = f;
+		ni->fault_pc = 0xFFFFFFFFu;
+		ni->fault_lr = f;
 	}
-	ni.fault_pending = 1;
+	ni->fault_pending = 1;
 	ni_seal();
 	NVIC_SystemReset();
 }
@@ -331,9 +346,9 @@ void NMI_Handler(void)
 {
 	/* HXTAL clock monitor: the clock already fell back to IRC8M. */
 	RCU->INT = RCU_INT_CKMIC;
-	ni.fault_pc = 0xFFFFFFFEu;
-	ni.fault_lr = 0;
-	ni.fault_pending = 1;
+	ni->fault_pc = 0xFFFFFFFEu;
+	ni->fault_lr = 0;
+	ni->fault_pending = 1;
 	ni_seal();
 	NVIC_SystemReset();
 }

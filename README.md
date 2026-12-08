@@ -1,7 +1,7 @@
 # Thor gamepad MCU firmware
 
 This is the ThorOS firmware for the gamepad microcontroller in the AYN Thor:
-a GigaDevice GD32E230 (Cortex-M23, 32 KB flash, 4 KB SRAM). It was written
+a GigaDevice GD32E230 (Cortex-M23, 32 KB flash, 6 KB SRAM). It was written
 from scratch from the GD32E23x user manual and datasheet, the Arm
 Cortex-M23/ARMv8-M documentation, and the documented behaviour of the board.
 No stock firmware code is used.
@@ -92,8 +92,9 @@ of tree. The build is single-threaded friendly and takes a few seconds.
 - No timestamps, build IDs or absolute paths end up in it.
 - Two clean builds in different directories give byte-identical images.
 
-**Current size:** 13160 bytes of 22528, and 3700 of 4096 bytes of RAM
-(including the 1536-byte stack).
+**Current size:** 12796 bytes of 22528, and 3640 of the 4096 bytes of RAM
+that the image links into (including the 1536-byte stack). The 32-byte
+reset-surviving record sits just above, at 0x20001000.
 
 ## Releasing a new version
 

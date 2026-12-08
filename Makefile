@@ -12,7 +12,7 @@
 
 FW_MAJOR	:= 90
 FW_MINOR	:= 1
-FW_PATCH	:= 0
+FW_PATCH	:= 1
 FW_DATE		:= 2026-12-08 00:00:00
 FW_VERSION_TEXT	:= $(FW_MAJOR).$(shell printf %03u $(FW_MINOR)).$(shell printf %02u $(FW_PATCH)) $(FW_DATE)
 
@@ -63,7 +63,7 @@ $(BUILD)/$(NAME).bin: $(BUILD)/$(NAME).elf tools/fwimage.py
 	$(PYTHON) tools/fwimage.py --in $(BUILD)/$(NAME).raw --out $@ \
 		--image-size $$($(NM) $< | awk '/ __image_size$$/ { print $$1 }') \
 		--version "$(FW_VERSION_TEXT)"
-	$(SIZE) -A $< | grep -E '^(\.isr_vector|\.fw_desc|\.text|\.data|\.bss|\.stack|\.noinit) '
+	$(SIZE) -A $< | grep -E '^(\.isr_vector|\.fw_desc|\.text|\.data|\.bss|\.stack) '
 
 # Host unit tests: the hardware-independent modules, plus swi2c against a
 # simulated bus.

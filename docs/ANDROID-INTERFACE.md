@@ -98,6 +98,8 @@ names, and `config/*` resolves inside the device's directory. The
   `vendor_sysfs_joystick`, which the HAL may read and write.
 - The HAL no longer reads AYN's factory calibration in
   `/mnt/vendor/persist/odin/joys`, so it has no access to it any more.
+- The HAL keeps its own calibration in `/mnt/vendor/persist/handheld`
+  (`vendor_persist_handheld_file`), created by its init script.
 
 ## 3. HAL (`Gamepad.cpp`) and IGamepad
 
@@ -116,7 +118,7 @@ regenerated. The stock driver's calls (M buttons, the 0..255 threshold, the
 | `getRawAxes` | `raw`, returned as `[buttons, lx, ly, rx, ry, lt, rt]` |
 | `getRawRange`, `resetRawRange` | `raw_range` |
 | `get/setCalibration` | `calibration`, 18 integers |
-| `isCalibrated` | whether a calibration is saved |
+| `isCalibrated` | whether a calibration of this MCU is applied (before the restore: whether one is saved) |
 | `getParameterNames`, `get/setParameter` | `config/*` |
 | `getFirmwareInfo`, `getStats` | `firmware_info`, `stats` |
 
@@ -128,23 +130,35 @@ Errors:
 
 ### Persistence
 
-- The HAL's settings store keeps:
+- The HAL's settings store (`/data/vendor/handheld/settings.conf`) keeps the
+  preferences, which a factory reset clears:
   - `gamepad.layout`, `gamepad.triggers` (the trigger mode) and
     `gamepad.ignore_mask`, which keep their meaning;
-  - `gamepad.v2.trigger_threshold`, `gamepad.v2.calibration` and
-    `gamepad.v2.param.<name>`.
+  - `gamepad.v2.trigger_threshold` and `gamepad.v2.param.<name>`.
+- The calibration describes the hardware, so it is kept apart, in
+  `/mnt/vendor/persist/handheld/gamepad.conf`, which survives factory resets
+  and clean installs (not an EDL flash of `persist`):
+  - `calibration`: the 18 integers;
+  - `uid`: the `firmware_info` uid of the MCU it was measured on. A
+    calibration of another MCU (a replaced controller board) is not applied.
+  - A `gamepad.v2.calibration` left in the settings store by an older build is
+    moved there at the first start.
+  - The MCU flash is not used: what the stock bootloader erases on an update
+    is unknown, and the MCU stores nothing by design.
 - At the first start the stock driver's keys are dropped:
   `gamepad.calibration`, `gamepad.digital_trigger_threshold` and the M-button
   functions. A bare-hex `gamepad.ignore_mask` is rewritten as `0x…`.
 - Restore runs on a worker thread once `/sys/class/thor-gamepad/gamepad`
-  exists (it waits up to 30 s for the driver's probe), in this order:
+  exists (it waits up to 30 s for the driver's probe, then up to 15 s for the
+  MCU's uid), in this order:
   1. `layout`
   2. `trigger_mode`
   3. `disable_mask`
   4. `config/*`
   5. `trigger_threshold`
   6. `calibration`
-- A stored value the driver rejects is logged and deleted from the store.
+- A stored preference the driver rejects is logged and deleted from the store.
+  A rejected calibration is only logged: the measurement is kept.
 - The MCU does not need to be running: the driver caches.
 
 ### Factory calibration
@@ -157,6 +171,10 @@ AYN's `/mnt/vendor/persist/odin/joys` is not used.
 - Until the user calibrates, the driver defaults apply. They work but are
   conservative on range.
 - The Controls pane says so in the calibration row until `isCalibrated()`.
+- The setup wizard's device step (Thor Center `SetupCalibrationActivity`,
+  `org.lineageos.settings.device.SUW_SETTINGS`) offers the calibration when
+  `isCalibrated()` is false, and skips itself otherwise. Skipped, a
+  notification after setup reminds the user at every boot until it is done.
 
 **Not handled:** stock `joys` files can carry `left_xy_convert=1.0`, which
 made the stock firmware swap the left stick's axes on some units. This Thor

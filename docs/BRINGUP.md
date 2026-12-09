@@ -1,14 +1,10 @@
 # Integration and on-device bring-up
 
-**Nothing described here has been done yet.**
+ThorOS carries all of these changes since December 2026, and the firmware
+runs on the device. Paths are those of the ThorOS tree.
 
-- The driver (`kernel/ayn/common-modules/thor-gamepad.c`) is not wired into
-  the build.
-- The DT is unchanged.
-- The firmware has never run on hardware.
-
-This file lists the exact changes, then the order in which to test them on
-the device. Each step is chosen so that a failure leaves a known way back.
+This file lists the exact changes, then the order in which they were tested
+on the device. Each step is chosen so that a failure leaves a known way back.
 
 ## 1. Integration changes
 
@@ -20,7 +16,7 @@ the device. Each step is chosen so that a failure leaves a known way back.
 
   ```dts
   /*
-   * ThorOS gamepad firmware (hardware/ayn/firmware/moorechip-mcu). The
+   * ThorOS gamepad firmware (github.com/AYNThorOS/thor-gamepad-mcu). The
    * thor-gamepad driver keeps the MCU on the bundled thor-gamepad-mcu.bin and
    * owns calibration, so none of the moorechip,* tuning applies.
    */
@@ -100,17 +96,17 @@ driver logs "no bundled image" and runs whatever is on the MCU, unverified.
 ### 1.4 Firmware file
 
 - Build:
-  - `make -C hardware/ayn/firmware/moorechip-mcu` produces
+  - `make TOP=<ThorOS tree>` in this repo produces
     `build/thor-gamepad-mcu.bin`.
-  - It uses the prebuilt AOSP clang. No GNU Arm toolchain is needed.
-  - Check it in as a prebuilt, for example
-    `hardware/ayn/firmware/moorechip-mcu/prebuilt/thor-gamepad-mcu.bin`, so
-    the Android build does not depend on running make.
+  - It uses the tree's prebuilt AOSP clang. No GNU Arm toolchain is needed.
+  - It is checked in as a prebuilt,
+    `hardware/ayn/firmware/thor-gamepad-mcu.bin`, so the Android build
+    neither needs this repo nor runs make.
 - Copy it with `device/ayn/odin2thor/device.mk`:
 
   ```make
   PRODUCT_COPY_FILES += \
-      hardware/ayn/firmware/moorechip-mcu/prebuilt/thor-gamepad-mcu.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/thor-gamepad-mcu.bin
+      hardware/ayn/firmware/thor-gamepad-mcu.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/thor-gamepad-mcu.bin
   ```
 
 - The module loads from vendor_boot before `/vendor` is mounted, so the
@@ -132,7 +128,7 @@ driver logs "no bundled image" and runs whatever is on the MCU, unverified.
 ### 1.5 Android side
 
 Done: ueventd lines, genfscon, the redesigned `IGamepad` and ThorCenter. See
-`ANDROID-INTERFACE.md`.
+[handheld/GAMEPAD.md](https://github.com/AYNThorOS/android_hardware_ayn/blob/thoros-24.0/handheld/GAMEPAD.md) in android_hardware_ayn.
 
 ## 2. Checks already done on the host
 
@@ -315,7 +311,7 @@ adb -s 1f6877b1 shell cat /sys/class/thor-gamepad/gamepad/raw
 G=/sys/class/thor-gamepad/gamepad
 adb -s 1f6877b1 shell "echo 1 > $G/raw_range; sleep 10; cat $G/raw_range"   # circle both sticks, press both triggers
 adb -s 1f6877b1 shell cat $G/calibration
-# write a calibration built from raw_range (format in ANDROID-INTERFACE.md):
+# write a calibration built from raw_range (format in android_hardware_ayn handheld/GAMEPAD.md):
 adb -s 1f6877b1 shell "echo '<18 values>' > $G/calibration"
 adb -s 1f6877b1 shell "echo 1000 > $G/config/report_interval_us"            # 1 kHz
 adb -s 1f6877b1 shell "echo xbox > $G/layout; echo nintendo > $G/layout"

@@ -6,7 +6,10 @@ from scratch from the GD32E23x user manual and datasheet, the Arm
 Cortex-M23/ARMv8-M documentation, and the documented behaviour of the board.
 No stock firmware code is used.
 
-It pairs with the Linux driver `kernel/ayn/common-modules/thor-gamepad.c`.
+It pairs with the Linux driver `thor-gamepad.c` in
+[android_kernel_ayn_common-modules](https://github.com/AYNThorOS/android_kernel_ayn_common-modules),
+and ThorOS ships the released image in
+[android_hardware_ayn](https://github.com/AYNThorOS/android_hardware_ayn) (`firmware/`).
 At every MCU power-on the driver checks the running image against the bundled
 `thor-gamepad-mcu.bin` and reflashes it through the MCU's stock bootloader if
 they differ. The stock bootloader (0x08000000–0x080023FF) and its update
@@ -42,7 +45,7 @@ Fail-safe measures:
 |---|---|
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Normative wire protocol: framing, every command, event and parameter, the legacy subset, the update flow and the image format |
 | [docs/DESIGN.md](docs/DESIGN.md) | Architecture, why each job runs on the MCU or in Linux, peripheral choices, memory and timing budgets, fail-safe layers, brick scenarios and BOOT0, unverified items |
-| [docs/ANDROID-INTERFACE.md](docs/ANDROID-INTERFACE.md) | Input device, sysfs ABI, ueventd and SELinux lines, the IGamepad HAL, and the ThorCenter calibration wizard |
+| [handheld/GAMEPAD.md](https://github.com/AYNThorOS/android_hardware_ayn/blob/thoros-24.0/handheld/GAMEPAD.md) (android_hardware_ayn) | Input device, sysfs ABI, ueventd and SELinux lines, the IGamepad HAL, and the ThorCenter calibration wizard |
 | [docs/BRINGUP.md](docs/BRINGUP.md) | The exact integration changes (DT, Kbuild, module lists, firmware copy), rollback, and the on-device test order |
 
 ## Layout
@@ -60,19 +63,21 @@ tools/fwimage.py    image checks, descriptor patch, CRC-32 trailer
 
 Prerequisites:
 
-- The AOSP clang that ships in the ThorOS tree
-  (`prebuilts/clang/host/linux-x86/clang-r584948b`).
+- clang, ld.lld and the LLVM binutils. Released images are built with the
+  AOSP clang of the ThorOS tree (`prebuilts/clang/host/linux-x86/clang-r584948b`),
+  which reproduces them byte for byte; another clang gives a working but
+  different image.
 - Python 3.
 - For the host tests, a host gcc.
 
 ```sh
-make            # build/thor-gamepad-mcu.bin (+ .elf, .map)
+make TOP=~/thoros   # build/thor-gamepad-mcu.bin (+ .elf, .map), with the tree's clang
+make                # the same with the LLVM tools on PATH (or LLVM=<dir>)
 make test       # host unit tests, with UBSan in trap mode
 make clean
 ```
 
-Override `TOP=` or `LLVM=` if the tree is elsewhere, and `BUILD=` to build out
-of tree. The build is single-threaded friendly and takes a few seconds.
+`BUILD=` builds out of tree. The build is single-threaded friendly and takes a few seconds.
 
 **What the build checks:**
 
@@ -103,9 +108,11 @@ reset-surviving record sits just above, at 0x20001000.
    - The driver reflashes on any difference in version text or image CRC.
    - `FW_MAJOR` stays 90: it marks the ThorOS family and keeps the text
      distinct from stock versions (`09.x`).
-2. `make test && make`.
-3. Copy `build/thor-gamepad-mcu.bin` to the prebuilt location used by the
-   product makefile (see BRINGUP.md §1.4).
+2. `make test && make TOP=<ThorOS tree>`, then commit and tag the release
+   (`v90.001.01`).
+3. Copy `build/thor-gamepad-mcu.bin` to `firmware/thor-gamepad-mcu.bin` in
+   android_hardware_ayn and update the tag and CRC in its `firmware/README.md`
+   (see BRINGUP.md §1.4).
 
 If a change touches the wire protocol, read the versioning rules in
 PROTOCOL.md first. The driver and firmware ship together, but the driver

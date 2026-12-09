@@ -16,13 +16,19 @@ FW_PATCH	:= 1
 FW_DATE		:= 2026-12-08 00:00:00
 FW_VERSION_TEXT	:= $(FW_MAJOR).$(shell printf %03u $(FW_MINOR)).$(shell printf %02u $(FW_PATCH)) $(FW_DATE)
 
-TOP		?= $(abspath ../../../..)
+# Toolchain: the AOSP clang of a ThorOS tree (TOP=<tree>), or the LLVM tools
+# in LLVM=<dir>, or on PATH. Released images are built with the tree's clang;
+# another clang version gives a working but different image.
+TOP		?=
+ifneq ($(TOP),)
 LLVM		?= $(TOP)/prebuilts/clang/host/linux-x86/clang-r584948b/bin
-CC		:= $(LLVM)/clang
-LD		:= $(LLVM)/ld.lld
-OBJCOPY		:= $(LLVM)/llvm-objcopy
-NM		:= $(LLVM)/llvm-nm
-SIZE		:= $(LLVM)/llvm-size
+endif
+LLVMBIN		:= $(if $(LLVM),$(LLVM)/)
+CC		:= $(LLVMBIN)clang
+LD		:= $(LLVMBIN)ld.lld
+OBJCOPY		:= $(LLVMBIN)llvm-objcopy
+NM		:= $(LLVMBIN)llvm-nm
+SIZE		:= $(LLVMBIN)llvm-size
 PYTHON		?= python3
 HOSTCC		?= gcc
 # Needs no runtime library; SANITIZE="-fsanitize=address,undefined" where

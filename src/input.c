@@ -122,6 +122,8 @@ static void mark_change(uint32_t ts)
 	in.pending = 1;
 }
 
+static void check_analog(uint32_t ts);
+
 static int changed_vs_sent(int32_t v, int32_t sent, int32_t hyst)
 {
 	return axis_changed(v, sent, hyst);
@@ -170,6 +172,7 @@ void input_sensor_sample(const struct tgp_raw_sensor raw[2], uint32_t ts)
 		in.cur.flags = flags;
 		mark_change(ts);
 	}
+	check_analog(ts);
 }
 
 static void update_triggers(uint32_t now)
@@ -199,6 +202,7 @@ static void update_triggers(uint32_t now)
 	}
 	in.cur.lt = v[0];
 	in.cur.rt = v[1];
+	check_analog(now);
 }
 
 /* The frame as sent: masked inputs read as released / centred. */
@@ -260,7 +264,23 @@ static int analog_changed(const struct tgp_input *f)
 	       changed_vs_sent(f->ry, s->ry, in.stick_hyst) ||
 	       changed_vs_sent(f->lt, s->lt, in.trig_hyst) ||
 	       changed_vs_sent(f->rt, s->rt, in.trig_hyst) ||
-	       f->flags != s->flags;
+	       ((f->flags ^ s->flags) & (uint8_t)~TGP_INF_FIRST);
+}
+
+/*
+ * A stick or analog trigger that moved past its hysteresis since the last
+ * frame makes a report pending; input_poll() sends it at the report interval.
+ * Masked inputs read as centred in the frame, so they never count.
+ */
+static void check_analog(uint32_t ts)
+{
+	struct tgp_input f;
+
+	if (!in.streaming || in.pending || in.urgent)
+		return;
+	build(&f, 0, ts);
+	if (analog_changed(&f))
+		mark_change(ts);
 }
 
 void input_poll(uint32_t now)

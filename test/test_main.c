@@ -14,6 +14,7 @@ int main(void)
 		{ "stickmath", test_stickmath },
 		{ "config", test_config },
 		{ "swi2c", test_swi2c },
+		{ "input", test_input },
 	};
 	unsigned int i;
 

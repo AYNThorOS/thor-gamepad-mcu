@@ -31,5 +31,6 @@ void test_proto(void);
 void test_stickmath(void);
 void test_config(void);
 void test_swi2c(void);
+void test_input(void);
 
 #endif /* TEST_H */

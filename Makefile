@@ -12,8 +12,8 @@
 
 FW_MAJOR	:= 90
 FW_MINOR	:= 1
-FW_PATCH	:= 1
-FW_DATE		:= 2026-12-08 00:00:00
+FW_PATCH	:= 2
+FW_DATE		:= 2026-12-09 00:00:00
 FW_VERSION_TEXT	:= $(FW_MAJOR).$(shell printf %03u $(FW_MINOR)).$(shell printf %02u $(FW_PATCH)) $(FW_DATE)
 
 # Toolchain: the AOSP clang of a ThorOS tree (TOP=<tree>), or the LLVM tools
@@ -74,8 +74,8 @@ $(BUILD)/$(NAME).bin: $(BUILD)/$(NAME).elf tools/fwimage.py
 # Host unit tests: the hardware-independent modules, plus swi2c against a
 # simulated bus.
 TEST_SRCS := test/test_main.c test/test_proto.c test/test_stickmath.c \
-	     test/test_config.c test/test_swi2c.c \
-	     src/proto.c src/stickmath.c src/config.c src/swi2c.c
+	     test/test_config.c test/test_swi2c.c test/test_input.c \
+	     src/proto.c src/stickmath.c src/config.c src/swi2c.c src/input.c
 TEST_FLAGS := -std=c11 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter \
 	      -DHOST_TEST -Iinclude -Isrc $(SANITIZE)
 

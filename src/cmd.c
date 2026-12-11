@@ -2,10 +2,11 @@
 /*
  * Protocol layer. Received bytes go through two decoders in the link
  * interrupt:
- *  - the legacy decoder, for the three stock commands kept for the update
- *    path: GET_VERSION is answered and UPGRADE (0xE9) enters the bootloader
- *    right there, so both work whatever the main loop is doing;
- *    SET_TRANSMIT_STATE is accepted and ignored. Everything else is dropped.
+ *  - the legacy decoder, for the stock commands kept for the update path:
+ *    GET_APP_SIZE and GET_VERSION are answered and UPGRADE (0xE9) enters
+ *    the bootloader right there, so they work whatever the main loop is
+ *    doing; SET_TRANSMIT_STATE is accepted and ignored. Everything else is
+ *    dropped.
  *  - the TGP decoder; complete frames go to a two-slot mailbox that the
  *    main loop drains with cmd_poll().
  */
@@ -41,6 +42,16 @@ static volatile uint8_t baud_frame_seen;
 static uint32_t baud_new;
 static uint32_t baud_t0;
 
+/*
+ * Line errors counted when the last valid frame arrived. A host that talks
+ * at 115200 while the link runs faster (stock Android after ThorOS, with the
+ * MCU still powered) only produces framing errors: after a few of them with
+ * no valid frame in between, the link goes back to 115200 and streaming
+ * stops, so the stock software can update the MCU.
+ */
+#define FAST_LINK_MAX_ERRORS 4
+static volatile uint16_t errs_at_frame;
+
 void cmd_init(void)
 {
 	tgp_decoder_init(&dec);
@@ -67,11 +78,28 @@ static void legacy_version_reply(uint8_t seq)
 	link_send(out, n, 0);
 }
 
+/*
+ * The stock software starts with GET_APP_SIZE and only asks for the
+ * version once it is answered: same reply as the stock firmware, the
+ * application area in KB.
+ */
+static void legacy_app_size_reply(uint8_t seq)
+{
+	uint8_t data[2] = { LEGACY_CMD_GET_APP_SIZE, APP_MAX_SIZE / 1024 };
+	uint8_t out[LEGACY_HDR_LEN + sizeof(data) + 1];
+	size_t n = legacy_encode(out, seq, LEGACY_TYPE_CMD, data, sizeof(data));
+
+	link_send(out, n, 0);
+}
+
 static void legacy_frame(const struct legacy_frame *f)
 {
 	if (f->type != LEGACY_TYPE_CMD || f->len < 1)
 		return;
 	switch (f->data[0]) {
+	case LEGACY_CMD_GET_APP_SIZE:
+		legacy_app_size_reply(f->seq);
+		break;
 	case LEGACY_CMD_GET_VERSION:
 		legacy_version_reply(f->seq);
 		break;
@@ -87,12 +115,14 @@ void link_rx_byte(uint8_t b)
 {
 	if (legacy_decode(&ldec, b)) {
 		host_seen = 1;
+		errs_at_frame = link_stats.line_errors;
 		legacy_frame(&ldec.frame);
 	}
 
 	if (!tgp_decode(&dec, b))
 		return;
 	host_seen = 1;
+	errs_at_frame = link_stats.line_errors;
 	rx_frames++;
 	if (baud_state == BAUD_COMMIT)
 		baud_frame_seen = 1;
@@ -315,6 +345,19 @@ static void baud_poll(void)
 		}
 		break;
 	default:
+		if (link_baud() != TGP_BAUD_DEFAULT &&
+		    (uint16_t)(link_stats.line_errors - errs_at_frame) >=
+		    FAST_LINK_MAX_ERRORS) {
+			__disable_irq();
+			errs_at_frame = link_stats.line_errors;
+			__enable_irq();
+			link_set_baud(TGP_BAUD_DEFAULT);
+			cfg.stream_enable = 0;
+			cfg.health_interval_ms = 0;
+			__disable_irq();
+			app.pending |= CFG_CHANGED_STREAM;
+			__enable_irq();
+		}
 		break;
 	}
 }

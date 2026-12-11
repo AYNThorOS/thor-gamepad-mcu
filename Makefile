@@ -12,8 +12,8 @@
 
 FW_MAJOR	:= 90
 FW_MINOR	:= 1
-FW_PATCH	:= 2
-FW_DATE		:= 2026-12-09 00:00:00
+FW_PATCH	:= 3
+FW_DATE		:= 2026-12-11 00:00:00
 FW_VERSION_TEXT	:= $(FW_MAJOR).$(shell printf %03u $(FW_MINOR)).$(shell printf %02u $(FW_PATCH)) $(FW_DATE)
 
 # Toolchain: the AOSP clang of a ThorOS tree (TOP=<tree>), or the LLVM tools

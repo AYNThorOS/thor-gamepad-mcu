@@ -339,18 +339,24 @@ Stock framing:
 A5 D3 5A 3D | seq | type | len (u16 LE) | data[len] | XOR of seq..data
 ```
 
-The firmware handles three stock commands (type 1, command code in data[0]),
+The firmware handles four stock commands (type 1, command code in data[0]),
 in the receive interrupt so they work whatever the main loop is doing:
 
 | Command | Behaviour |
 |---|---|
-| 0x02 GET_VERSION | Reply: type 1, data `02` + ASCII `V<bl>.<version>`, no NUL. `<bl>` is the bootloader major as two digits. `<version>` is the descriptor text, e.g. `V02.90.001.00 2026-12-08 00:00:00`. The stock driver compares from the 5th character against `mcuapp_firmware.txt`, so the stock driver always sees a mismatch and reflashes stock. |
+| 0x06 GET_APP_SIZE | Reply: type 1, data `06 16`: the application area in KB (22), as in the stock firmware. The stock software (`librsinput.so` in AYN's TouchMapping app) sends this first and only asks for the version once it is answered. |
+| 0x02 GET_VERSION | Reply: type 1, data `02` + ASCII `V<bl>.<version>`, no NUL. `<bl>` is the bootloader major as two digits. `<version>` is the descriptor text, e.g. `V02.90.001.03 2026-12-11 00:00:00`. The stock software compares the date and time in it with `apptime` in `/vendor/firmware/versioninfo.txt`, so it always sees a mismatch, sends UPGRADE_START and reflashes stock. |
 | 0xE9 UPGRADE_START | Erases the bootloader info page (0x08002400) and resets. The stock bootloader then stays resident and runs its update protocol. No reply, as in the stock firmware. |
 | 0x09 SET_TRANSMIT_STATE | Accepted and ignored, no reply, as in the stock firmware. |
 
 Every other legacy frame is ignored. The firmware never sends anything
 unsolicited until the host enables streaming or health events, so the stock
-driver is not confused by TGP frames.
+software is not confused by TGP frames.
+
+Stock Android opens the link at 115200. If the MCU kept power from a ThorOS
+session at a faster rate, the stock requests arrive as framing errors: after
+4 line errors with no valid frame in between, the firmware goes back to
+115200 and stops streaming and health events.
 
 ### Update protocol of the stock bootloader
 
